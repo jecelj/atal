@@ -241,7 +241,8 @@ class WordPressSyncService
             }
 
             if ($record instanceof CharterYacht) {
-                return !$site->sync_charter_yachts;
+                return !$site->sync_charter_yachts
+                    || (EuronauticCharter::isImported($record) && !EuronauticCharter::isPilot($site));
             }
 
             if (!$site->sync_new_yachts) {
@@ -423,6 +424,22 @@ class WordPressSyncService
                 $media[] = $item->getFullUrl();
             }
             $payload['media'] = $media;
+
+            if ($record instanceof CharterYacht && EuronauticCharter::isImported($record)) {
+                $fields = $record->custom_fields;
+                $payload['featured_image'] = $fields['euronautic_cover_url'];
+                $payload['custom_fields']['grid_image'] = $fields['euronautic_cover_url'];
+                $payload['custom_fields']['gallery'] = $fields['euronautic_gallery_urls'];
+                $payload['custom_fields']['euronautic_vessel_id'] = $fields['euronautic_vessel_id'];
+                $payload['custom_fields']['euronautic_layout_urls'] = $fields['euronautic_layout_urls'];
+                foreach (['description', 'short_description'] as $key) {
+                    $texts = $fields[$key] ?? [];
+                    $payload['custom_fields'][$key] = e($texts[$defaultLang] ?? $texts['en'] ?? '');
+                    foreach (array_keys($translations) as $locale) {
+                        $payload['translations'][$locale][$key] = e($texts[$locale] ?? $texts['en'] ?? '');
+                    }
+                }
+            }
         }
 
         return $payload;

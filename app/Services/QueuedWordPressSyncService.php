@@ -32,6 +32,9 @@ class QueuedWordPressSyncService
             }
 
             foreach ($class::cursor() as $record) {
+                if ($record instanceof CharterYacht && EuronauticCharter::isImported($record) && !EuronauticCharter::isPilot($site)) {
+                    continue;
+                }
                 if ($this->legacy->isFilteredOut($record, $site)) {
                     // A force sync is also a reconciliation pass. It retries deletions
                     // for records that predate the sync-status table, so legacy posts
@@ -97,10 +100,13 @@ class QueuedWordPressSyncService
         }
     }
 
-    public function queueModelForSite(Model $record, SyncSite $site, bool $deleted = false): void
+    public function queueModelForSite(Model $record, SyncSite $site, bool $deleted = false, bool $skipSynced = false): void
     {
         $type = $this->typeFor($record);
         if (!$type || !$site->is_active) {
+            return;
+        }
+        if ($record instanceof CharterYacht && EuronauticCharter::isImported($record) && !EuronauticCharter::isPilot($site)) {
             return;
         }
 
@@ -113,7 +119,14 @@ class QueuedWordPressSyncService
         }
 
         $payload = $this->legacy->preparePayload($record, $site, $type);
-        $this->queueUpsert($site, $record, $type, $payload, md5(json_encode($payload)));
+        $hash = md5(json_encode($payload));
+        if ($skipSynced && SyncStatus::where([
+            'sync_site_id' => $site->id, 'model_type' => $type, 'model_id' => $record->id,
+            'status' => 'synced', 'content_hash' => $hash, 'sync_version' => 2,
+        ])->exists()) {
+            return;
+        }
+        $this->queueUpsert($site, $record, $type, $payload, $hash);
     }
 
     public function typeFor(Model $record): ?string
