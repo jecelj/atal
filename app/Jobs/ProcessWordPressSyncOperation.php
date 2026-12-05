@@ -46,12 +46,12 @@ class ProcessWordPressSyncOperation implements ShouldQueue, ShouldBeUnique
             return;
         }
 
-        if ($operation->action === 'delete') {
+        if (in_array($operation->action, ['delete', 'retire'], true)) {
             if ($this->mediaOnly) {
                 return;
             }
-            $this->request($site, 'items', [
-                'action' => 'delete',
+            $this->request($site, $operation->action === 'retire' ? 'euronautic-retire' : 'items', [
+                'action' => $operation->action,
                 'item' => ['id' => $operation->model_id, 'type' => $operation->model_type, 'source_id' => $operation->source_id],
             ], $operation->id . ':delete');
 

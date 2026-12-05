@@ -225,9 +225,9 @@ class EuronauticCharter
             throw new RuntimeException('Euronautic did not return a complete EUR availability snapshot.');
         }
 
-        $vesselIds = CharterYacht::where('custom_fields->source', self::PROVIDER)->where('state', 'published')
-            ->pluck('custom_fields')->map(fn ($value) => $value['euronautic_vessel_id'])->flip();
-        if ($vesselIds->isEmpty()) {
+        $catalog = CharterYacht::where('custom_fields->source', self::PROVIDER)->where('state', 'published')
+            ->get()->keyBy(fn (CharterYacht $yacht) => $yacht->custom_fields['euronautic_vessel_id']);
+        if ($catalog->isEmpty()) {
             throw new RuntimeException('Import the Euronautic catalog before the availability snapshot.');
         }
         $byVessel = [];
@@ -244,12 +244,36 @@ class EuronauticCharter
                 throw new RuntimeException('Invalid or duplicate offer in Euronautic availability snapshot.');
             }
             $seen[$id] = true;
-            if ($vesselIds->has($vessel)) {
+            if ($catalog->has($vessel)) {
                 $byVessel[$vessel][] = $offer;
             }
         }
         $snapshot = ['checked_at' => $document['checked_at'], 'currency' => 'EUR', 'vessels' => (object) $byVessel];
         File::replace(storage_path('app/private/euronautic-availability.json'), json_encode($snapshot, JSON_THROW_ON_ERROR), 0600);
+        $today = now('Europe/Zagreb')->toDateString();
+        foreach ($catalog as $id => $yacht) {
+            $weekly = [];
+            foreach ($byVessel[$id] ?? [] as $offer) {
+                if ($offer['check_in'] >= $today
+                    && strtotime($offer['check_out'].' UTC') - strtotime($offer['check_in'].' UTC') === 7 * 86400) {
+                    $weekly[] = $offer['price']['rental_minor'];
+                }
+            }
+            DB::transaction(function () use ($yacht, $weekly): void {
+                $current = CharterYacht::lockForUpdate()->find($yacht->id);
+                if (!$current || $current->state !== 'published') {
+                    return;
+                }
+                $fields = $current->custom_fields;
+                $fields['low_season_price'] = $weekly ? min($weekly) / 100 : null;
+                $fields['high_season_price'] = $weekly ? max($weekly) / 100 : null;
+                $current->price = $fields['low_season_price'];
+                $current->custom_fields = $fields;
+                if ($current->isDirty()) {
+                    $current->saveQuietly();
+                }
+            });
+        }
 
         $apiKey = $site->api_key ?: app(ApiSettings::class)->sync_api_key;
         $response = Http::acceptJson()->withHeaders(['X-API-Key' => $apiKey])

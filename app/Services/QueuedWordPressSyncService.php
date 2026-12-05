@@ -41,7 +41,7 @@ class QueuedWordPressSyncService
                     // cannot remain published on WordPress after a master record is
                     // unpublished or unassigned.
                     if ($force || $this->hasStatus($site, $type, $record->id)) {
-                        $this->queueDelete($site, $type, $record->id);
+                        $this->queueDelete($site, $type, $record->id, $this->removalAction($record));
                         $queued++;
                     }
                     continue;
@@ -112,7 +112,7 @@ class QueuedWordPressSyncService
 
         if ($deleted || $this->legacy->isFilteredOut($record, $site)) {
             if ($deleted || $this->hasStatus($site, $type, $record->id)) {
-                $this->queueDelete($site, $type, $record->id);
+                $this->queueDelete($site, $type, $record->id, $this->removalAction($record));
             }
 
             return;
@@ -197,9 +197,14 @@ class QueuedWordPressSyncService
         ]);
     }
 
-    private function queueDelete(SyncSite $site, string $type, int $modelId): void
+    private function removalAction(Model $record): string
     {
-        $this->storeOperation($site, $type, $modelId, $this->sourceId($type, $modelId), 'delete');
+        return $record instanceof CharterYacht && EuronauticCharter::isImported($record) ? 'retire' : 'delete';
+    }
+
+    private function queueDelete(SyncSite $site, string $type, int $modelId, string $action = 'delete'): void
+    {
+        $this->storeOperation($site, $type, $modelId, $this->sourceId($type, $modelId), $action);
     }
 
     private function storeOperation(SyncSite $site, string $type, int $modelId, string $sourceId, string $action, ?array $payload = null, ?string $hash = null): void

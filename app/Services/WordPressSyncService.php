@@ -427,6 +427,7 @@ class WordPressSyncService
 
             if ($record instanceof CharterYacht && EuronauticCharter::isImported($record)) {
                 $fields = $record->custom_fields;
+                unset($payload['price'], $payload['custom_fields']['low_season_price'], $payload['custom_fields']['high_season_price']);
                 $payload['featured_image'] = $fields['euronautic_cover_url'];
                 $payload['custom_fields']['grid_image'] = $fields['euronautic_cover_url'];
                 $payload['custom_fields']['gallery'] = $fields['euronautic_gallery_urls'];
