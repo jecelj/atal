@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\SyncStatus;
 use App\Models\WordPressSyncOutbox;
+use App\Services\EuronauticCharter;
 use App\Services\QueuedWordPressSyncService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -43,6 +44,12 @@ class ProcessWordPressSyncOperation implements ShouldQueue, ShouldBeUnique
 
         $site = $operation->site;
         if (!$site || !$site->is_active) {
+            return;
+        }
+        if (($operation->model_type === 'charter_yacht' && !EuronauticCharter::isAventura($site))
+            || ($operation->model_type === 'euronautic_charter' && !EuronauticCharter::isPilot($site))) {
+            $operation->update(['state' => 'cancelled', 'last_error' => 'Charter provider is not assigned to this site.']);
+
             return;
         }
 

@@ -35,6 +35,8 @@ class AppServiceProvider extends ServiceProvider
         \App\Models\NewYacht::observe(\App\Observers\SyncObserver::class);
         \App\Models\UsedYacht::observe(\App\Observers\SyncObserver::class);
         \App\Models\CharterYacht::observe(\App\Observers\SyncObserver::class);
+        \App\Models\EuronauticYacht::observe(\App\Observers\SyncObserver::class);
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\EuronauticYacht::class, \App\Policies\CharterYachtPolicy::class);
         \App\Models\News::observe(\App\Observers\SyncObserver::class);
     }
 }

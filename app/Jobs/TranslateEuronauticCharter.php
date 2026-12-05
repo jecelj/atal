@@ -2,7 +2,8 @@
 
 namespace App\Jobs;
 
-use App\Models\CharterYacht;
+use App\Models\EuronauticYacht;
+use App\Models\Language;
 use App\Services\EuronauticCharter;
 use App\Services\TranslationService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -29,8 +30,8 @@ class TranslateEuronauticCharter implements ShouldQueue, ShouldBeUnique
 
     public function handle(TranslationService $translator, EuronauticCharter $euronautic): void
     {
-        $yacht = CharterYacht::find($this->yachtId);
-        if (!$yacht || !EuronauticCharter::isImported($yacht) || $yacht->state !== 'published') {
+        $yacht = EuronauticYacht::find($this->yachtId);
+        if (!$yacht || $yacht->state !== 'published') {
             return;
         }
         $source = [];
@@ -51,9 +52,9 @@ class TranslateEuronauticCharter implements ShouldQueue, ShouldBeUnique
             }
         }
 
-        $updated = DB::transaction(function () use ($source, $translated): ?CharterYacht {
-            $current = CharterYacht::lockForUpdate()->find($this->yachtId);
-            if (!$current || !EuronauticCharter::isImported($current) || $current->state !== 'published') {
+        $updated = DB::transaction(function () use ($source, $translated): ?EuronauticYacht {
+            $current = EuronauticYacht::lockForUpdate()->find($this->yachtId);
+            if (!$current || $current->state !== 'published') {
                 return null;
             }
             $fields = $current->custom_fields;
@@ -64,6 +65,9 @@ class TranslateEuronauticCharter implements ShouldQueue, ShouldBeUnique
                 $fields[$field][$this->locale] ??= $translated[$field];
             }
             $current->custom_fields = $fields;
+            $current->translation_status = !Language::pluck('code')->contains(
+                fn ($locale) => EuronauticCharter::missingTranslation($fields, $locale)
+            );
             $current->saveQuietly();
 
             return $current;

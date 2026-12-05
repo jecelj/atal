@@ -19,7 +19,7 @@ class CharterYachtResource extends Resource
     protected static ?string $model = CharterYacht::class;
 
     protected static ?string $navigationGroup = 'Content';
-    protected static ?string $navigationLabel = 'Charter Yachts';
+    protected static ?string $navigationLabel = 'Aventura Charter';
     protected static ?int $navigationSort = 3;
 
     public static function getNavigationIcon(): string|\Illuminate\Contracts\Support\Htmlable|null

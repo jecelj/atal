@@ -18,6 +18,7 @@ class CharterYachtSyncController extends Controller
     public function syncToSite(Request $request, $siteId)
     {
         $site = SyncSite::findOrFail($siteId);
+        abort_unless($site->is_active && $site->sync_charter_yachts && \App\Services\EuronauticCharter::isAventura($site), 403);
 
         // First, sync field configuration
         $configResult = $this->syncFieldConfiguration($site);
@@ -181,7 +182,8 @@ class CharterYachtSyncController extends Controller
      */
     public function syncAllSites()
     {
-        $sites = SyncSite::where('is_active', true)->get();
+        $sites = SyncSite::active()->where('sync_charter_yachts', true)->get()
+            ->filter(\App\Services\EuronauticCharter::isAventura(...));
         $results = [];
 
         foreach ($sites as $site) {
@@ -204,6 +206,7 @@ class CharterYachtSyncController extends Controller
     public function syncSingleYacht(Request $request, $siteId, $yachtId)
     {
         $site = SyncSite::findOrFail($siteId);
+        abort_unless($site->is_active && $site->sync_charter_yachts && \App\Services\EuronauticCharter::isAventura($site), 403);
         $yacht = CharterYacht::with(['brand', 'yachtModel', 'media'])->findOrFail($yachtId);
 
         // First, sync field configuration

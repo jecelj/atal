@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\SyncSite;
 use App\Models\SyncStatus;
 use App\Models\CharterYacht;
+use App\Models\EuronauticYacht;
 use App\Models\NewYacht;
 use App\Models\UsedYacht;
 use App\Models\News;
@@ -241,8 +242,8 @@ class WordPressSyncService
             }
 
             if ($record instanceof CharterYacht) {
-                return !$site->sync_charter_yachts
-                    || (EuronauticCharter::isImported($record) && !EuronauticCharter::isPilot($site));
+                return !EuronauticCharter::allowsSite($record, $site)
+                    || !($record instanceof EuronauticYacht ? $site->sync_euronautic_yachts : $site->sync_charter_yachts);
             }
 
             if (!$site->sync_new_yachts) {
@@ -354,7 +355,8 @@ class WordPressSyncService
             // Custom Fields for News
             $payload['custom_fields'] = $this->extractCustomFields($record, 'news', $defaultLang);
 
-        } elseif ($type === 'new_yacht' || $type === 'used_yacht' || $type === 'charter_yacht') {
+        } elseif (in_array($type, ['new_yacht', 'used_yacht', 'charter_yacht', 'euronautic_charter'], true)) {
+            $fieldType = $type === 'euronautic_charter' ? 'charter_yacht' : $type;
             // Yacht names are product designations. They deliberately stay in
             // English for every WordPress language, even when a target site has
             // a different default locale.
@@ -373,7 +375,7 @@ class WordPressSyncService
                 $payload['year'] = $record->year;
                 // Fix: Send location Name as 'location' text field instead of ID
                 $payload['location'] = $record->location?->name;
-            } elseif ($type === 'charter_yacht') {
+            } elseif ($fieldType === 'charter_yacht') {
                 $payload['price'] = $record->price;
                 $payload['location'] = $record->charterLocation?->name;
             }
@@ -385,7 +387,7 @@ class WordPressSyncService
                     continue;
 
                 // Get translatable custom fields
-                $transFields = $this->extractCustomFields($record, $type, $lang, [], true);
+                $transFields = $this->extractCustomFields($record, $fieldType, $lang, [], true);
 
                 $translations[$lang] = array_merge([
                     'title' => $yachtTitle,
@@ -395,7 +397,7 @@ class WordPressSyncService
             $payload['translations'] = $translations;
 
             // Custom Fields (Dynamic)
-            $payload['custom_fields'] = $this->extractCustomFields($record, $type, $defaultLang, $supportedLangs);
+            $payload['custom_fields'] = $this->extractCustomFields($record, $fieldType, $defaultLang, $supportedLangs);
 
             // Specific fallback for Charter Yachts brochure to ensure it syncs even if FormFieldConfig is missing
             if ($type === 'charter_yacht' && empty($payload['custom_fields']['Brochure'])) {
@@ -425,7 +427,7 @@ class WordPressSyncService
             }
             $payload['media'] = $media;
 
-            if ($record instanceof CharterYacht && EuronauticCharter::isImported($record)) {
+            if ($record instanceof EuronauticYacht) {
                 $fields = $record->custom_fields;
                 unset($payload['price'], $payload['custom_fields']['low_season_price'], $payload['custom_fields']['high_season_price']);
                 $payload['featured_image'] = $fields['euronautic_cover_url'];
@@ -686,6 +688,7 @@ class WordPressSyncService
             'new_yacht' => NewYacht::class,
             'used_yacht' => UsedYacht::class,
             'charter_yacht' => CharterYacht::class,
+            'euronautic_charter' => EuronauticYacht::class,
             'news' => News::class,
             default => null
         };

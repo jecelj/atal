@@ -85,9 +85,13 @@ class SyncSiteResource extends Resource
                             ->helperText('Only published used yachts individually assigned to this site are synced.'),
 
                         Forms\Components\Toggle::make('sync_charter_yachts')
-                            ->label('Sync Charter Yachts')
+                            ->label('Sync Aventura Charter')
                             ->default(true)
-                            ->helperText('Charter yachts are synced as all published records.'),
+                            ->helperText('Applies to the Aventura site.'),
+                        Forms\Components\Toggle::make('sync_euronautic_yachts')
+                            ->label('Sync Euronautic Charter')
+                            ->default(false)
+                            ->helperText('Enabled for the Atal.at pilot.'),
                     ])->columns(3),
 
                 Forms\Components\Section::make('New Yacht Brand & Model Filtering')

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Jobs\ProcessWordPressSyncOperation;
 use App\Models\CharterYacht;
+use App\Models\EuronauticYacht;
 use App\Models\FormFieldConfiguration;
 use App\Models\NewYacht;
 use App\Models\News;
@@ -32,7 +33,7 @@ class QueuedWordPressSyncService
             }
 
             foreach ($class::cursor() as $record) {
-                if ($record instanceof CharterYacht && EuronauticCharter::isImported($record) && !EuronauticCharter::isPilot($site)) {
+                if ($record instanceof CharterYacht && !EuronauticCharter::allowsSite($record, $site)) {
                     continue;
                 }
                 if ($this->legacy->isFilteredOut($record, $site)) {
@@ -67,8 +68,12 @@ class QueuedWordPressSyncService
         if (!$specificType) {
             foreach (SyncStatus::where('sync_site_id', $site->id)->cursor() as $status) {
                 $class = $this->types()[$status->model_type] ?? null;
+                if ($status->model_type === 'charter_yacht' && !EuronauticCharter::isAventura($site)
+                    || $status->model_type === 'euronautic_charter' && !EuronauticCharter::isPilot($site)) {
+                    continue;
+                }
                 if (!$class || !$class::find($status->model_id)) {
-                    $this->queueDelete($site, $status->model_type, $status->model_id);
+                    $this->queueDelete($site, $status->model_type, $status->model_id, $status->model_type === 'euronautic_charter' ? 'retire' : 'delete');
                     $queued++;
                 }
             }
@@ -106,7 +111,7 @@ class QueuedWordPressSyncService
         if (!$type || !$site->is_active) {
             return;
         }
-        if ($record instanceof CharterYacht && EuronauticCharter::isImported($record) && !EuronauticCharter::isPilot($site)) {
+        if ($record instanceof CharterYacht && !EuronauticCharter::allowsSite($record, $site)) {
             return;
         }
 
@@ -135,6 +140,7 @@ class QueuedWordPressSyncService
             NewYacht::class => 'new_yacht',
             UsedYacht::class => 'used_yacht',
             CharterYacht::class => 'charter_yacht',
+            EuronauticYacht::class => 'euronautic_charter',
             News::class => 'news',
             default => null,
         };
@@ -162,7 +168,8 @@ class QueuedWordPressSyncService
             unset($payload['image']);
         }
 
-        $mediaTypes = FormFieldConfiguration::where('entity_type', $type)
+        $fieldType = $type === 'euronautic_charter' ? 'charter_yacht' : $type;
+        $mediaTypes = FormFieldConfiguration::where('entity_type', $fieldType)
             ->get()
             ->mapWithKeys(fn (FormFieldConfiguration $field) => [$field->field_key => $this->legacy->mapInputTypeToACF($field->field_type)])
             ->all();
@@ -199,7 +206,7 @@ class QueuedWordPressSyncService
 
     private function removalAction(Model $record): string
     {
-        return $record instanceof CharterYacht && EuronauticCharter::isImported($record) ? 'retire' : 'delete';
+        return $record instanceof EuronauticYacht ? 'retire' : 'delete';
     }
 
     private function queueDelete(SyncSite $site, string $type, int $modelId, string $action = 'delete'): void
@@ -268,6 +275,7 @@ class QueuedWordPressSyncService
             'new_yacht' => NewYacht::class,
             'used_yacht' => UsedYacht::class,
             'charter_yacht' => CharterYacht::class,
+            'euronautic_charter' => EuronauticYacht::class,
             'news' => News::class,
         ];
     }

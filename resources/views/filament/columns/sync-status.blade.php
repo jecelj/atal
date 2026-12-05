@@ -2,6 +2,9 @@
     $record = $getRecord();
     $isUsedYacht = $record instanceof \App\Models\UsedYacht;
     $sites = \App\Models\SyncSite::where('is_active', true)->orderBy('order')->get();
+    if ($record instanceof \App\Models\CharterYacht) {
+        $sites = $sites->filter(fn ($site) => \App\Services\EuronauticCharter::allowsSite($record, $site));
+    }
     $assignedSiteIds = $isUsedYacht
         ? $record->syncSites()->pluck('sync_sites.id')->map(fn ($id) => (string) $id)->all()
         : [];
@@ -10,6 +13,7 @@
         'App\Models\NewYacht' => 'new_yacht',
         'App\Models\UsedYacht' => 'used_yacht',
         'App\Models\CharterYacht' => 'charter_yacht',
+        'App\Models\EuronauticYacht' => 'euronautic_charter',
         'App\Models\News' => 'news',
         default => null,
     };

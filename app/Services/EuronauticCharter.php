@@ -6,6 +6,7 @@ use App\Jobs\TranslateEuronauticCharter;
 use App\Models\Brand;
 use App\Models\CharterLocation;
 use App\Models\CharterYacht;
+use App\Models\EuronauticYacht;
 use App\Models\Language;
 use App\Models\SyncSite;
 use App\Models\YachtModel;
@@ -24,9 +25,20 @@ class EuronauticCharter
     public const TRANSLATION_QUEUE = 'euronautic-translations';
     private const API = 'https://euronautic.eu/api/v1/';
 
-    public static function isImported(CharterYacht $yacht): bool
+    public static function allowsSite(CharterYacht $yacht, SyncSite $site): bool
     {
-        return data_get($yacht->custom_fields, 'source') === self::PROVIDER;
+        if ($yacht instanceof EuronauticYacht) {
+            return self::isPilot($site);
+        }
+
+        return self::isAventura($site);
+    }
+
+    public static function isAventura(SyncSite $site): bool
+    {
+        return in_array(parse_url($site->url, PHP_URL_HOST), [
+            'aventuraboats.eu', 'www.aventuraboats.eu', 'aventuraboats.sk', 'www.aventuraboats.sk',
+        ], true);
     }
 
     public static function isPilot(SyncSite $site): bool
@@ -43,7 +55,7 @@ class EuronauticCharter
     public function sync(string $part): int
     {
         return Cache::lock('euronautic:'.$part, 1200)->block(3, function () use ($part): int {
-            $site = SyncSite::active()->where('sync_charter_yachts', true)->get()->first(self::isPilot(...));
+            $site = SyncSite::active()->where('sync_euronautic_yachts', true)->get()->first(self::isPilot(...));
             if (!$site) {
                 throw new RuntimeException('No active charter sync site matches the Atal.at pilot.');
             }
@@ -98,8 +110,8 @@ class EuronauticCharter
 
         $languages = Language::pluck('code')->all();
         $published = DB::transaction(function () use ($vessels): array {
-            $existing = CharterYacht::where('custom_fields->source', self::PROVIDER)->lockForUpdate()->get()
-                ->keyBy(fn (CharterYacht $yacht) => $yacht->custom_fields['euronautic_vessel_id']);
+            $existing = EuronauticYacht::lockForUpdate()->get()
+                ->keyBy(fn (EuronauticYacht $yacht) => $yacht->custom_fields['euronautic_vessel_id']);
             $brand = Brand::firstOrCreate(['slug' => 'greenline'], ['name' => 'Greenline']);
             $published = [];
             foreach ($vessels as $id => $record) {
@@ -118,7 +130,7 @@ class EuronauticCharter
         });
 
         $sync = app(QueuedWordPressSyncService::class);
-        foreach (CharterYacht::where('custom_fields->source', self::PROVIDER)->where('state', 'disabled')->get() as $yacht) {
+        foreach (EuronauticYacht::where('state', 'disabled')->get() as $yacht) {
             $sync->queueModelForSite($yacht, $site);
         }
         foreach ($published as $yacht) {
@@ -134,9 +146,9 @@ class EuronauticCharter
         return count($published);
     }
 
-    private function saveVessel(string $id, array $record, Brand $brand, ?CharterYacht $yacht): CharterYacht
+    private function saveVessel(string $id, array $record, Brand $brand, ?EuronauticYacht $yacht): EuronauticYacht
     {
-        $yacht ??= new CharterYacht(['type' => 'charter']);
+        $yacht ??= new EuronauticYacht(['type' => 'euronautic']);
         $model = YachtModel::firstOrCreate(
             ['brand_id' => $brand->id, 'slug' => Str::slug($record['model'])],
             ['name' => $record['model']],
@@ -201,9 +213,9 @@ class EuronauticCharter
         return false;
     }
 
-    public function publishCatalogRecord(CharterYacht $yacht, ?SyncSite $site = null): void
+    public function publishCatalogRecord(EuronauticYacht $yacht, ?SyncSite $site = null): void
     {
-        $site ??= SyncSite::active()->where('sync_charter_yachts', true)->get()->first(self::isPilot(...));
+        $site ??= SyncSite::active()->where('sync_euronautic_yachts', true)->get()->first(self::isPilot(...));
         if (!$site || $yacht->state !== 'published') {
             return;
         }
@@ -225,8 +237,8 @@ class EuronauticCharter
             throw new RuntimeException('Euronautic did not return a complete EUR availability snapshot.');
         }
 
-        $catalog = CharterYacht::where('custom_fields->source', self::PROVIDER)->where('state', 'published')
-            ->get()->keyBy(fn (CharterYacht $yacht) => $yacht->custom_fields['euronautic_vessel_id']);
+        $catalog = EuronauticYacht::where('state', 'published')
+            ->get()->keyBy(fn (EuronauticYacht $yacht) => $yacht->custom_fields['euronautic_vessel_id']);
         if ($catalog->isEmpty()) {
             throw new RuntimeException('Import the Euronautic catalog before the availability snapshot.');
         }
@@ -260,7 +272,7 @@ class EuronauticCharter
                 }
             }
             DB::transaction(function () use ($yacht, $weekly): void {
-                $current = CharterYacht::lockForUpdate()->find($yacht->id);
+                $current = EuronauticYacht::lockForUpdate()->find($yacht->id);
                 if (!$current || $current->state !== 'published') {
                     return;
                 }
